@@ -32,9 +32,7 @@ describe("authorizeCredentials", () => {
     expect(await authorizeCredentials(credentials)).toBeNull();
   });
 
-  // BUG: come in registrazione, l'email è confrontata così com'è. "Utente1@…" non trova
-  // "utente1@…" e il login fallisce con CredentialsSignin, come se la password fosse sbagliata.
-  it.fails("accetta l'email scritta con le maiuscole", async () => {
+  it("accetta l'email scritta con le maiuscole", async () => {
     const user = await createUser({ password: "demo1234" });
 
     expect(await authorizeCredentials({ email: user.email.toUpperCase(), password: "demo1234" })).not.toBeNull();
