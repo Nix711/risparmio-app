@@ -28,12 +28,13 @@
 ```
 route handler (app/api/)  →  servizio (lib/services/)  →  Prisma
 ```
-- **Route handler**: leggono la richiesta, chiamano un servizio e convertono gli importi con `serializeMoney`. Si scrivono con `authedRoute` di `lib/api/route.ts`, che risponde 401 senza sessione, o con `publicRoute` (solo la registrazione); il corpo si legge con `parseBody(request, schema)`
+- **Route handler**: leggono la richiesta, chiamano un servizio e convertono gli importi con `serializeMoney`. Si scrivono con `authedRoute` di `lib/api/route.ts`, che risponde 401 senza sessione, o con `publicRoute` (solo la registrazione); il corpo si legge con `parseBody(request, schema)` e i parametri dell'URL con `parseQuery(request, schema)`: dati non validi rispondono 400, mai ignorati in silenzio
 - **Servizi**: la logica e le query. Ricevono `userId`, mai la sessione, e non conoscono HTTP: si possono chiamare anche da un Server Component, come fa la dashboard
 - **Errori**: un servizio lancia `NotFoundError` (404) o `InvalidRequestError` (400) di `lib/services/errors.ts`, e la route li traduce in status. Ogni altro errore diventa un 500 con il messaggio dato alla route e finisce nel log: l'errore vero non arriva al client
 - **Proprietà**: update e delete filtrano per `{ id, userId }` nella scrittura stessa, e `notFoundIfMissing` trasforma il P2025 di Prisma in `NotFoundError`. La risorsa di un altro utente risponde come una inesistente, mai 403
 - **Categorie**: l'utente vede le predefinite e le sue (`visibleTo` in `lib/services/categories.ts`), e un movimento può usare solo quelle (`assertUsableCategory`)
 - Gli importi restano `Decimal` nei servizi e diventano `number` nella route. Eccezione: `getDashboardData` restituisce già i numeri pronti per la pagina
+- **Paginazione**: `GET /api/expenses` risponde `{ items, nextCursor }`. Con `limit` (al massimo 100) restituisce una pagina, e per la successiva si rimanda `nextCursor` come `cursor`; senza `limit` restituisce tutto, come serve ai grafici delle statistiche. Il cursore è la data e l'id dell'ultimo movimento (keyset), non un numero di righe da saltare: un movimento aggiunto o cancellato fra due pagine non fa saltare né ripetere righe. I totali dei filtri vengono da `GET /api/expenses/totals`, perché la lista ne ha solo una parte
 
 ---
 
