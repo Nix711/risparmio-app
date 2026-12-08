@@ -60,6 +60,27 @@ describe("PUT /api/profile", () => {
     expect(await response.json()).toEqual({ error: "Email già in uso" });
   });
 
+  it("rifiuta l'email di un altro utente anche scritta con le maiuscole", async () => {
+    const [me, other] = await Promise.all([createUser(), createUser()]);
+    signInAs(me);
+
+    const response = await updateProfile({ email: other.email.toUpperCase() });
+
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ error: "Email già in uso" });
+    expect((await prisma.user.findUniqueOrThrow({ where: { id: me.id } })).email).toBe(me.email);
+  });
+
+  it("salva la nuova email in minuscolo", async () => {
+    const me = await createUser();
+    signInAs(me);
+
+    const response = await updateProfile({ email: "Nuova@BalanceBook.Test" });
+
+    expect(response.status).toBe(200);
+    expect((await prisma.user.findUniqueOrThrow({ where: { id: me.id } })).email).toBe("nuova@balancebook.test");
+  });
+
   it("per cambiare password richiede quella attuale", async () => {
     signInAs(await createUser({ password: "vecchia123" }));
 
