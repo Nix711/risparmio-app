@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback, Suspense } from "react";
 import { useRouter, useParams } from "next/navigation";
 import { LoadingSpinner } from "@/components/ui/LoadingSpinner";
+import { AMOUNT_HINT, AMOUNT_PATTERN, parseAmountInput } from "@/lib/utils/amount";
 import { formatCurrency, formatDate } from "@/lib/utils/format";
 import styles from "./page.module.css";
 
@@ -121,7 +122,7 @@ function GoalDetailContent() {
     setContribError("");
     setContribSubmitting(true);
 
-    const amount = parseFloat(contribAmount);
+    const amount = parseAmountInput(contribAmount);
     if (!amount || amount <= 0) {
       setContribError("Importo non valido");
       setContribSubmitting(false);
@@ -182,7 +183,7 @@ function GoalDetailContent() {
 
     const fd = new FormData(e.currentTarget);
     const name = (fd.get("name") as string).trim();
-    const target = parseFloat(fd.get("target") as string);
+    const target = parseAmountInput(fd.get("target") as string);
     const due = fd.get("due") as string;
 
     if (!name) { setEditError("Nome richiesto"); setEditSubmitting(false); return; }
@@ -375,11 +376,13 @@ function GoalDetailContent() {
                 <div className={styles.formGroup}>
                   <label className={styles.label}>Importo (€)</label>
                   <input
-                    type="number"
-                    step="0.01"
-                    min="0.01"
+                    type="text"
+                    inputMode="decimal"
+                    pattern={AMOUNT_PATTERN}
+                    title={AMOUNT_HINT}
+                    autoComplete="off"
                     className={styles.input}
-                    placeholder="0.00"
+                    placeholder="0,00"
                     value={contribAmount}
                     onChange={(e) => setContribAmount(e.target.value)}
                     required
@@ -468,7 +471,7 @@ function GoalDetailContent() {
 
                 <div className={styles.formGroup}>
                   <label className={styles.label}>Obiettivo (€)</label>
-                  <input name="target" type="number" step="0.01" min="0.01" className={styles.input} defaultValue={goal.target} required />
+                  <input name="target" type="text" inputMode="decimal" pattern={AMOUNT_PATTERN} title={AMOUNT_HINT} autoComplete="off" className={styles.input} defaultValue={goal.target} required />
                 </div>
 
                 <div className={styles.formGroup}>

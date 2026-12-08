@@ -15,6 +15,7 @@ import { Pie, Bar } from "react-chartjs-2";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { LoadingSpinner } from "@/components/ui/LoadingSpinner";
+import { AMOUNT_HINT, AMOUNT_PATTERN, parseAmountInput } from "@/lib/utils/amount";
 import { formatCurrency } from "@/lib/utils/format";
 import styles from "./page.module.css";
 
@@ -165,7 +166,7 @@ export default function StatisticsPage() {
 
     const data = {
       name: formData.get("name") as string,
-      targetAmount: parseFloat(formData.get("targetAmount") as string),
+      targetAmount: parseAmountInput(formData.get("targetAmount") as string),
       type: formData.get("type") as "saving" | "limit",
       month: selectedMonth,
       year: selectedYear,
@@ -444,8 +445,11 @@ export default function StatisticsPage() {
                   {goal.type === "saving" && (
                     <div className={styles.savingInput}>
                       <input
-                        type="number"
-                        step="0.01"
+                        type="text"
+                        inputMode="decimal"
+                        pattern={AMOUNT_PATTERN}
+                        title={AMOUNT_HINT}
+                        autoComplete="off"
                         placeholder="Aggiungi risparmio"
                         className={styles.savingInputField}
                         id={`saving-${goal.id}`}
@@ -456,7 +460,9 @@ export default function StatisticsPage() {
                           const input = document.getElementById(
                             `saving-${goal.id}`
                           ) as HTMLInputElement;
-                          const amount = parseFloat(input.value) || 0;
+                          // Il campo non sta in un form: il pattern va controllato a mano
+                          if (!input.reportValidity()) return;
+                          const amount = parseAmountInput(input.value) || 0;
                           handleUpdateSaving(
                             goal.id,
                             goal.currentAmount + amount
@@ -562,11 +568,13 @@ export default function StatisticsPage() {
 
                 <Input
                   name="targetAmount"
-                  type="number"
-                  step="0.01"
-                  min="0.01"
+                  type="text"
+                  inputMode="decimal"
+                  pattern={AMOUNT_PATTERN}
+                  title={AMOUNT_HINT}
+                  autoComplete="off"
                   label="Obiettivo (€)"
-                  placeholder="0.00"
+                  placeholder="0,00"
                   required
                 />
 
