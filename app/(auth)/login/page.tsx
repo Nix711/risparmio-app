@@ -7,6 +7,7 @@ import Link from "next/link";
 import { Card, CardContent, CardHeader } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
+import { LOGIN_BLOCKED_CODE } from "@/lib/auth.config";
 import styles from "./page.module.css";
 
 export default function LoginPage() {
@@ -31,7 +32,11 @@ export default function LoginPage() {
       });
 
       if (result?.error) {
-        setError("Email o password non validi");
+        setError(
+          result.code === LOGIN_BLOCKED_CODE
+            ? "Troppi tentativi sbagliati: riprova tra qualche minuto"
+            : "Email o password non validi"
+        );
       } else {
         router.push("/");
         router.refresh();

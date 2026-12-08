@@ -1,5 +1,11 @@
 import type { NextAuthConfig } from "next-auth";
 
+/**
+ * Il `code` che signIn restituisce alla pagina di login quando l'email ha esaurito i tentativi
+ * (lib/loginAttempts.ts). Sta qui perché questo modulo si può importare anche nel browser.
+ */
+export const LOGIN_BLOCKED_CODE = "too_many_attempts";
+
 export const authConfig: NextAuthConfig = {
   session: {
     strategy: "jwt",
