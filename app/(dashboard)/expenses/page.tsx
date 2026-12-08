@@ -60,6 +60,7 @@ function ExpensesPageContent() {
   const [loading, setLoading] = useState(true);
   const [showModal, setShowModal] = useState(false);
   const [editingExpense, setEditingExpense] = useState<Expense | null>(null);
+  const [formError, setFormError] = useState("");
   const [showCategoryModal, setShowCategoryModal] = useState(false);
   const [newCategoryName, setNewCategoryName] = useState("");
   const [newCategoryIcon, setNewCategoryIcon] = useState("📦");
@@ -199,6 +200,7 @@ function ExpensesPageContent() {
 
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    setFormError("");
     const formData = new FormData(e.currentTarget);
 
     const data = {
@@ -210,24 +212,26 @@ function ExpensesPageContent() {
     };
 
     try {
-      if (editingExpense) {
-        await fetch(`/api/expenses/${editingExpense.id}`, {
-          method: "PUT",
+      const res = await fetch(
+        editingExpense ? `/api/expenses/${editingExpense.id}` : "/api/expenses",
+        {
+          method: editingExpense ? "PUT" : "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(data),
-        });
-      } else {
-        await fetch("/api/expenses", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(data),
-        });
+        }
+      );
+      if (!res.ok) {
+        // La finestra resta aperta con i dati inseriti: si corregge e si riprova
+        const body = await res.json().catch(() => null);
+        setFormError(body?.error || "Errore nel salvataggio");
+        return;
       }
       setShowModal(false);
       setEditingExpense(null);
       fetchExpenses();
     } catch (error) {
       console.error("Errore nel salvataggio:", error);
+      setFormError("Salvataggio non riuscito: controlla la connessione e riprova");
     }
   }
 
@@ -251,6 +255,7 @@ function ExpensesPageContent() {
   function closeModal() {
     setShowModal(false);
     setEditingExpense(null);
+    setFormError("");
     setSelectedCategoryId("");
     setFormType("expense");
   }
@@ -565,6 +570,8 @@ function ExpensesPageContent() {
                   }
                   required
                 />
+
+                {formError && <p className={styles.formError}>{formError}</p>}
 
                 <div className={styles.formActions}>
                   <Button
