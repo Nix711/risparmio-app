@@ -117,3 +117,14 @@ model Budget {
 
   @@unique([userId, categoryId, month, year])
 }
+
+// Un tentativo di accesso sbagliato, per il limite di lib/loginAttempts.ts. Non è legato
+// a User perché conta anche le email che non esistono: così il blocco non rivela quali
+// account ci sono.
+model LoginAttempt {
+  id        String   @id @default(cuid())
+  email     String
+  createdAt DateTime @default(now())
+
+  @@index([email, createdAt])
+}
