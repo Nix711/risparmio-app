@@ -187,6 +187,8 @@ npm run start
 - `prisma.config.ts` carica `.env` esplicitamente: con quel file presente la CLI di Prisma non lo fa più da sola e i comandi `prisma` fallirebbero con `P1012`
 - Le variabili senza prefisso `NEXT_PUBLIC_` sono server-side only (corretto per `ENCRYPTION_KEY`)
 - La verifica delle credenziali sta in `lib/credentials.ts`, non in `lib/auth.ts`: i test d'integrazione simulano `lib/auth`, quindi lì va solo la configurazione di NextAuth
+- `lib/credentials.ts` non importa `next-auth`, che fuori da Next non si carica (`Cannot find module 'next/server'`): lancia errori suoi e `lib/auth.ts` li traduce in errori di NextAuth
+- Limite ai tentativi di accesso (`lib/loginAttempts.ts`): 5 errori in 15 minuti bloccano l'email, anche con la password giusta, finché il più vecchio esce dalla finestra. Gli errori stanno nella tabella `LoginAttempt` perché su Vercel ogni richiesta può arrivare a un'istanza diversa. La pagina di login riconosce il blocco da `LOGIN_BLOCKED_CODE` di `lib/auth.config.ts`
 - `@types/node` segue la versione di Node usata su Vercel (24.x): aggiornarli insieme
 - I campi `amount` non sono cifrati per preservare aggregazioni/filtri nel DB
 - Modali come bottom sheet con animazione `slideUp` e `backdrop-filter: blur`
