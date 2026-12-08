@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback, Suspense } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef, Suspense } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
@@ -24,6 +24,35 @@ interface Expense {
   date: string;
   type: "expense" | "income";
   category: Category;
+}
+
+interface ExpensePage {
+  items: Expense[];
+  nextCursor: string | null;
+}
+
+interface Totals {
+  expense: number;
+  income: number;
+}
+
+/** Quanti movimenti carica la lista ogni volta. */
+const PAGE_SIZE = 20;
+
+const NO_TOTALS: Totals = { expense: 0, income: 0 };
+
+/** Il corpo JSON della risposta; con uno status di errore lancia, così il chiamante mostra lo stato vuoto. */
+async function readJson<T>(response: Response): Promise<T> {
+  if (!response.ok) {
+    throw new Error(`Risposta ${response.status} da ${response.url}`);
+  }
+  return response.json();
+}
+
+/** Il parametro intero dell'URL, se è fra `min` e `max`: un valore scritto a mano non arriva all'API. */
+function intParam(value: string | null, min: number, max: number) {
+  const number = Number(value);
+  return Number.isInteger(number) && number >= min && number <= max ? number : null;
 }
 
 const months = [
@@ -56,8 +85,14 @@ function ExpensesPageContent() {
   const router = useRouter();
 
   const [expenses, setExpenses] = useState<Expense[]>([]);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [totals, setTotals] = useState<Totals>(NO_TOTALS);
   const [categories, setCategories] = useState<Category[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [loadMoreFailed, setLoadMoreFailed] = useState(false);
+  // La richiesta in corso: una nuova la annulla, perché riguarda filtri o pagine ormai superati
+  const requestRef = useRef<AbortController | null>(null);
   const [showModal, setShowModal] = useState(false);
   const [editingExpense, setEditingExpense] = useState<Expense | null>(null);
   const [formError, setFormError] = useState("");
@@ -100,10 +135,19 @@ function ExpensesPageContent() {
   }, [hasUrlFilters, restoredFromStorage, router]);
 
   // Leggi i filtri dall'URL (con fallback ai valori di default)
-  const selectedMonth = Number(searchParams.get("month")) || (currentDate.getMonth() + 1);
-  const selectedYear = Number(searchParams.get("year")) || currentDate.getFullYear();
+  const selectedMonth = intParam(searchParams.get("month"), 1, 12) ?? currentDate.getMonth() + 1;
+  const selectedYear = intParam(searchParams.get("year"), 1900, 2100) ?? currentDate.getFullYear();
   const selectedCategory = searchParams.get("category") || "";
-  const selectedType = (searchParams.get("type") || "") as "" | "expense" | "income";
+  const typeParam = searchParams.get("type");
+  const selectedType = typeParam === "expense" || typeParam === "income" ? typeParam : "";
+
+  // I filtri come parametri di /api/expenses e /api/expenses/totals
+  const filterQuery = useMemo(() => {
+    const params = new URLSearchParams({ month: String(selectedMonth), year: String(selectedYear) });
+    if (selectedCategory) params.set("categoryId", selectedCategory);
+    if (selectedType) params.set("type", selectedType);
+    return params.toString();
+  }, [selectedMonth, selectedYear, selectedCategory, selectedType]);
 
   // Salva i filtri in localStorage ogni volta che cambiano
   useEffect(() => {
@@ -140,31 +184,65 @@ function ExpensesPageContent() {
     }
   }, [searchParams, router]);
 
+  const startRequest = useCallback(() => {
+    requestRef.current?.abort();
+    requestRef.current = new AbortController();
+    return requestRef.current.signal;
+  }, []);
+
+  /** Una pagina di movimenti: la prima se `cursor` è null. */
+  const fetchPage = useCallback(
+    async (cursor: string | null, signal: AbortSignal) => {
+      const params = new URLSearchParams(filterQuery);
+      params.set("limit", String(PAGE_SIZE));
+      if (cursor) params.set("cursor", cursor);
+      return readJson<ExpensePage>(await fetch(`/api/expenses?${params}`, { signal }));
+    },
+    [filterQuery]
+  );
+
+  // La prima pagina e i totali: ai cambi di filtro e dopo ogni modifica, che può spostare movimenti fra le pagine
   const fetchExpenses = useCallback(async () => {
+    const signal = startRequest();
     setLoading(true);
+    setLoadingMore(false);
+    setLoadMoreFailed(false);
     try {
-      let url = `/api/expenses?month=${selectedMonth}&year=${selectedYear}`;
-      if (selectedCategory) {
-        url += `&categoryId=${selectedCategory}`;
-      }
-      if (selectedType) {
-        url += `&type=${selectedType}`;
-      }
-      const response = await fetch(url);
-      const data = await response.json();
-      if (Array.isArray(data)) {
-        setExpenses(data);
-      } else {
-        console.error("Errore API expenses:", data);
-        setExpenses([]);
-      }
+      const [page, newTotals] = await Promise.all([
+        fetchPage(null, signal),
+        fetch(`/api/expenses/totals?${filterQuery}`, { signal }).then((response) => readJson<Totals>(response)),
+      ]);
+      setExpenses(page.items);
+      setNextCursor(page.nextCursor);
+      setTotals(newTotals);
     } catch (error) {
+      if (signal.aborted) return;
       console.error("Errore nel caricamento delle transazioni:", error);
       setExpenses([]);
+      setNextCursor(null);
+      setTotals(NO_TOTALS);
     } finally {
-      setLoading(false);
+      if (!signal.aborted) setLoading(false);
     }
-  }, [selectedMonth, selectedYear, selectedCategory, selectedType]);
+  }, [startRequest, fetchPage, filterQuery]);
+
+  async function loadMore() {
+    if (!nextCursor) return;
+    const signal = startRequest();
+    setLoadingMore(true);
+    setLoadMoreFailed(false);
+    try {
+      const page = await fetchPage(nextCursor, signal);
+      setExpenses((current) => [...current, ...page.items]);
+      setNextCursor(page.nextCursor);
+    } catch (error) {
+      if (signal.aborted) return;
+      console.error("Errore nel caricamento di altre transazioni:", error);
+      setLoadMoreFailed(true);
+    } finally {
+      if (!signal.aborted) setLoadingMore(false);
+    }
+  }
 
   const fetchCategories = useCallback(async () => {
     try {
@@ -190,12 +268,9 @@ function ExpensesPageContent() {
     fetchExpenses();
   }, [fetchExpenses]);
 
-  const totalExpenses = expenses
-    .filter((e) => e.type === "expense")
-    .reduce((sum, e) => sum + e.amount, 0);
-  const totalIncome = expenses
-    .filter((e) => e.type === "income")
-    .reduce((sum, e) => sum + e.amount, 0);
+  // Dal server: la lista contiene solo le pagine caricate finora
+  const totalExpenses = totals.expense;
+  const totalIncome = totals.income;
   const netBalance = totalIncome - totalExpenses;
 
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
@@ -460,6 +535,13 @@ function ExpensesPageContent() {
               </div>
             </div>
           ))}
+          {nextCursor && (
+            <div className={styles.loadMore}>
+              <Button variant="secondary" onClick={loadMore} disabled={loadingMore}>
+                {loadingMore ? "Caricamento..." : loadMoreFailed ? "Non riuscito, riprova" : "Carica altre transazioni"}
+              </Button>
+            </div>
+          )}
         </div>
       ) : (
         <div className={styles.expensesList}>

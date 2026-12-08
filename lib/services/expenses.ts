@@ -1,30 +1,76 @@
+import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import type { CreateExpenseInput, TransactionType, UpdateExpenseInput } from "@/lib/validations/expense";
+import type {
+  CreateExpenseInput,
+  ExpenseCursor,
+  ExpenseFilters,
+  TransactionType,
+  UpdateExpenseInput,
+} from "@/lib/validations/expense";
 import { assertUsableCategory } from "./categories";
 import { notFoundIfMissing } from "./errors";
 
-export interface ExpenseFilters {
-  /** Da 1 a 12. Filtra solo insieme a `year`. */
-  month?: number;
-  year?: number;
-  categoryId?: string;
-  type?: TransactionType;
+/** Una pagina di movimenti: al massimo `limit`, dopo `cursor` se c'è. Senza `limit`, tutti. */
+export interface ExpensePageRequest {
+  limit?: number;
+  cursor?: ExpenseCursor;
 }
 
-/** I movimenti dell'utente, dal più recente, con la loro categoria. */
-export function listExpenses(userId: string, { month, year, categoryId, type }: ExpenseFilters = {}) {
-  return prisma.expense.findMany({
+function filtersWhere(userId: string, { month, year, categoryId, type }: ExpenseFilters): Prisma.ExpenseWhereInput {
+  return {
+    userId,
+    ...(month !== undefined && year !== undefined && {
+      date: { gte: new Date(year, month - 1, 1), lte: new Date(year, month, 0, 23, 59, 59) },
+    }),
+    ...(categoryId && { categoryId }),
+    ...(type && { type }),
+  };
+}
+
+/**
+ * I movimenti dell'utente, dal più recente, con la loro categoria. Con `limit` ne restituisce al
+ * massimo tanti e, se ce ne sono altri, il cursore da cui riprendere. La pagina dopo riparte dalla
+ * data e dall'id dell'ultimo movimento, non da un numero di righe da saltare: un movimento
+ * aggiunto o cancellato nel frattempo non fa saltare né ripetere righe.
+ */
+export async function listExpenses(
+  userId: string,
+  filters: ExpenseFilters = {},
+  { limit, cursor }: ExpensePageRequest = {}
+) {
+  const expenses = await prisma.expense.findMany({
     where: {
-      userId,
-      ...(month !== undefined && year !== undefined && {
-        date: { gte: new Date(year, month - 1, 1), lte: new Date(year, month, 0, 23, 59, 59) },
-      }),
-      ...(categoryId && { categoryId }),
-      ...(type && { type }),
+      ...filtersWhere(userId, filters),
+      ...(cursor && { OR: [{ date: { lt: cursor.date } }, { date: cursor.date, id: { lt: cursor.id } }] }),
     },
     include: { category: true },
-    orderBy: { date: "desc" },
+    // A parità di data decide l'id: con un ordine senza pari ogni movimento ha un solo posto fra le pagine
+    orderBy: [{ date: "desc" }, { id: "desc" }],
+    // Uno in più del necessario, per sapere se c'è una pagina dopo
+    take: limit === undefined ? undefined : limit + 1,
   });
+
+  if (limit === undefined || expenses.length <= limit) {
+    return { items: expenses, nextCursor: null };
+  }
+
+  const items = expenses.slice(0, limit);
+  const last = items[items.length - 1];
+  return { items, nextCursor: { date: last.date, id: last.id } satisfies ExpenseCursor };
+}
+
+/** Il totale delle spese e quello delle entrate fra i movimenti che rispettano i filtri, sommati dal database. */
+export async function getExpenseTotals(userId: string, filters: ExpenseFilters = {}) {
+  const sums = await prisma.expense.groupBy({
+    by: ["type"],
+    where: filtersWhere(userId, filters),
+    _sum: { amount: true },
+  });
+
+  const total = (type: TransactionType) =>
+    sums.find((sum) => sum.type === type)?._sum.amount ?? new Prisma.Decimal(0);
+
+  return { expense: total("expense"), income: total("income") };
 }
 
 export async function createExpense(userId: string, { amount, description, categoryId, date, type }: CreateExpenseInput) {

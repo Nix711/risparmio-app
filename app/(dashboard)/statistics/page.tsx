@@ -86,8 +86,9 @@ export default function StatisticsPage() {
         incomesRes.json(),
         goalsRes.json(),
       ]);
-      setExpenses(expensesData);
-      setIncomes(incomesData);
+      // Senza limit l'API restituisce tutti i movimenti del mese: i grafici li sommano tutti
+      setExpenses(expensesData.items);
+      setIncomes(incomesData.items);
       setGoals(goalsData);
     } catch (error) {
       console.error("Errore nel caricamento:", error);

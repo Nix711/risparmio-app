@@ -1,23 +1,18 @@
 import { NextResponse } from "next/server";
-import { authedRoute, parseBody } from "@/lib/api/route";
+import { authedRoute, parseBody, parseQuery } from "@/lib/api/route";
 import { serializeMoney } from "@/lib/money";
 import { createExpense, listExpenses } from "@/lib/services/expenses";
-import { createExpenseSchema, transactionTypeSchema } from "@/lib/validations/expense";
+import { createExpenseSchema, encodeExpenseCursor, listExpensesQuerySchema } from "@/lib/validations/expense";
 
+/** `{ items, nextCursor }`: per la pagina dopo si rimanda nextCursor come `cursor`; è null all'ultima. */
 export const GET = authedRoute("Errore nel recupero delle transazioni", async ({ request, userId }) => {
-  const query = new URL(request.url).searchParams;
-  const month = query.get("month");
-  const year = query.get("year");
-  const type = transactionTypeSchema.safeParse(query.get("type"));
+  const { limit, cursor, ...filters } = parseQuery(request, listExpensesQuerySchema);
+  const { items, nextCursor } = await listExpenses(userId, filters, { limit, cursor });
 
-  const expenses = await listExpenses(userId, {
-    ...(month && year ? { month: parseInt(month), year: parseInt(year) } : {}),
-    categoryId: query.get("categoryId") ?? undefined,
-    // Un tipo sconosciuto non filtra, invece di dare errore
-    type: type.success ? type.data : undefined,
+  return NextResponse.json({
+    items: serializeMoney(items),
+    nextCursor: nextCursor && encodeExpenseCursor(nextCursor),
   });
-
-  return NextResponse.json(serializeMoney(expenses));
 });
 
 export const POST = authedRoute("Errore nella creazione della transazione", async ({ request, userId }) => {
