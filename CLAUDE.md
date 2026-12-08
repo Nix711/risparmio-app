@@ -117,6 +117,19 @@ branch di lavoro  →  dev  →  staging  →  main
 - Solo `main` viene pubblicato: lo stabilisce `git.deploymentEnabled` in `vercel.json`, perché di default Vercel pubblicherebbe ogni branch
 - Merge con **Create a merge commit**, non squash, per tenere leggibili i singoli commit
 
+### Migration in produzione
+Le migration non si applicano da sole: `npm run build` fa solo `prisma generate && next build`, e il deploy di Vercel non tocca il database. Quando un rilascio contiene una migration nuova, va applicata a Neon a mano **prima** di unire `staging` in `main`, perché il codice nuovo si aspetta già lo schema nuovo:
+```bash
+git fetch
+git diff --name-only origin/main origin/staging -- prisma/migrations   # migration che main non ha ancora
+
+DATABASE_URL="<stringa diretta di Neon>" npx prisma migrate status    # quali mancano su Neon
+DATABASE_URL="<stringa diretta di Neon>" npx prisma migrate deploy    # le applica
+```
+- Usare la stringa di connessione **diretta** della console di Neon, quella senza `-pooler` nell'host: attraverso il pooler le migration possono fallire
+- La variabile davanti al comando ha la precedenza sul `.env`, che continua a puntare al Postgres locale (vedi `prisma.config.ts`)
+- Fra la migration e il merge la produzione usa il codice vecchio sullo schema nuovo: una migration deve funzionare anche con il codice precedente. Si aggiungono colonne e tabelle; rinominarle o toglierle richiede due rilasci
+
 ### Dopo ogni rilascio
 Quando la CI su `main` è verde, riportare `dev` e `staging` su `main` con un fast-forward. Prima i ruleset rifiuterebbero il push, perché il commit non ha ancora i check:
 ```bash
