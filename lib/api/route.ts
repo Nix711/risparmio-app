@@ -49,7 +49,19 @@ export async function parseBody<S extends z.ZodType>(request: Request, schema: S
     throw new InvalidRequestError("Richiesta non valida");
   }
 
-  const result = schema.safeParse(body);
+  return validate(schema, body);
+}
+
+/**
+ * Legge i parametri dell'URL e li valida, come parseBody. I valori arrivano tutti come stringhe:
+ * è lo schema a convertirli, e i parametri che non conosce li scarta.
+ */
+export function parseQuery<S extends z.ZodType>(request: Request, schema: S): z.output<S> {
+  return validate(schema, Object.fromEntries(new URL(request.url).searchParams));
+}
+
+function validate<S extends z.ZodType>(schema: S, data: unknown): z.output<S> {
+  const result = schema.safeParse(data);
   if (!result.success) {
     throw new InvalidRequestError(result.error.issues[0].message);
   }
